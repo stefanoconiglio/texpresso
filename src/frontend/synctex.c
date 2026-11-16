@@ -721,7 +721,11 @@ static bool is_oneliner(enum kind k)
 // package of the distribution), past the page's outer box, whose location is
 // where the page was shipped out.  A page with no such record (a beamer frame,
 // typeset whole when its \end{frame} is read) gives that shipout location.
-static int own_input(fz_buffer *buf, synctex_t *stx, int tag,
+// A file TeX wrote itself during the run and read back (SKIP says which:
+// Beamer's .vrb, where a fragile frame's body is copied and typeset from, a
+// .toc) is passed over: what TeX read there is in no file the editor has.
+static int own_input(fz_context *ctx, fz_buffer *buf, synctex_t *stx, int tag,
+                     synctex_skip_fn *skip, void *opaque,
                      const char **name, int *len)
 {
   if (tag <= 0 || tag > stx->input_off.len)
@@ -730,13 +734,16 @@ static int own_input(fz_buffer *buf, synctex_t *stx, int tag,
   int flen = get_input(buf, stx, tag - 1, &fname);
   if (flen <= 0 || fname[0] == '/')
     return 0;
+  if (skip && skip(ctx, opaque, fname, flen))
+    return 0;
   *name = fname;
   *len = flen;
   return 1;
 }
 
 int synctex_page_source(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
-                        unsigned page, const char **name, int *len, int *line)
+                        unsigned page, synctex_skip_fn *skip, void *opaque,
+                        const char **name, int *len, int *line)
 {
   if (!stx || !buf || synctex_page_count(stx) <= page)
     return 0;
@@ -762,14 +769,14 @@ int synctex_page_source(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
       continue;
     if (r.link.tag == r0.link.tag && r.link.line == r0.link.line)
       continue;
-    if (own_input(buf, stx, r.link.tag, name, len))
+    if (own_input(ctx, buf, stx, r.link.tag, skip, opaque, name, len))
     {
       *line = r.link.line;
       return 1;
     }
   }
 
-  if (have_r0 && own_input(buf, stx, r0.link.tag, name, len))
+  if (have_r0 && own_input(ctx, buf, stx, r0.link.tag, skip, opaque, name, len))
   {
     *line = r0.link.line;
     return 1;

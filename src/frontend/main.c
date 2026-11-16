@@ -1197,6 +1197,22 @@ static void save_pixmap_as_sixel(fz_context *ctx, fz_pixmap *pix, const char *pa
     fz_rethrow(ctx);
 }
 
+// A file TeX wrote itself during the run and read back: Beamer's .vrb, where
+// a fragile frame's body is copied and typeset from, a .toc.  What TeX read
+// there is in no file the editor has (a copy on disk is an older run's), so
+// a page is never said to start there.  OPAQUE is the engine.
+static bool written_by_tex(fz_context *ctx, void *opaque, const char *name, int len)
+{
+  txp_engine *eng = opaque;
+  char path[1024];
+  if (len <= 0 || len >= (int)sizeof(path))
+    return false;
+  memcpy(path, name, len);
+  path[len] = 0;
+  fileentry_t *e = send(find_file, eng, ctx, path);
+  return e && e->saved.level == FILE_WRITE;
+}
+
 // Write the displayed page as a PNG (a Sixel picture when the path ends in
 // ".six") fitted to the box asked for by render-to, through a temporary
 // file renamed in place (a reader never sees half an image), then tell the
@@ -1284,7 +1300,7 @@ static void export_page(struct persistent_state *ps, ui_state *ui, fz_display_li
     int src_len = 0, src_line = 0;
     fz_buffer *sbuf = NULL;
     synctex_t *stx = send(synctex, ui->eng, &sbuf);
-    if (!synctex_page_source(ctx, stx, sbuf, ui->page, &src, &src_len, &src_line))
+    if (!synctex_page_source(ctx, stx, sbuf, ui->page, written_by_tex, ui->eng, &src, &src_len, &src_line))
       src = NULL;
     editor_page_image(ui->export_path, ui->page, send(page_count, ui->eng), iw, ih,
                       ps->doc_path, src, src_len, src_line);
@@ -1346,7 +1362,7 @@ static bool export_thumbnails_step(struct persistent_state *ps, ui_state *ui)
     int src_len = 0, src_line = 0;
     if (page < ui->thumbs_valid)
     {
-      if (!synctex_page_source(ctx, stx, sbuf, page, &src, &src_len, &src_line))
+      if (!synctex_page_source(ctx, stx, sbuf, page, written_by_tex, ui->eng, &src, &src_len, &src_line))
         src = NULL;
       editor_thumbnail(path, page, ui->thumbs_size[2 * page], ui->thumbs_size[2 * page + 1],
                        ps->doc_path, src, src_len, src_line);
@@ -1382,7 +1398,7 @@ static bool export_thumbnails_step(struct persistent_state *ps, ui_state *ui)
       ui->thumbs_size[2 * page + 1] = ph;
       if (page == ui->thumbs_valid)
         ui->thumbs_valid = page + 1;
-      if (!synctex_page_source(ctx, stx, sbuf, page, &src, &src_len, &src_line))
+      if (!synctex_page_source(ctx, stx, sbuf, page, written_by_tex, ui->eng, &src, &src_len, &src_line))
         src = NULL;
       editor_thumbnail(path, page, pw, ph, ps->doc_path, src, src_len, src_line);
     }

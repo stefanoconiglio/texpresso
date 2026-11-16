@@ -25,6 +25,7 @@
 #ifndef SYNCTEX_H_
 #define SYNCTEX_H_
 
+#include <stdbool.h>
 #include <mupdf/fitz/context.h>
 #include <mupdf/fitz/buffer.h>
 
@@ -40,8 +41,13 @@ void synctex_page_offset(fz_context *ctx, synctex_t *stx, unsigned index, int *b
 int synctex_input_offset(fz_context *ctx, synctex_t *stx, unsigned index);
 void synctex_scan(fz_context *ctx, synctex_t *stx, fz_buffer *buf, const char *doc_dir, unsigned page, int x, int y);
 
+// Whether the input NAME (LEN bytes, not NUL-terminated) is passed over as a
+// page's source.
+typedef bool synctex_skip_fn(fz_context *ctx, void *opaque, const char *name, int len);
+
 int synctex_page_source(fz_context *ctx, synctex_t *stx, fz_buffer *buf,
-                        unsigned page, const char **name, int *len, int *line);
+                        unsigned page, synctex_skip_fn *skip, void *opaque,
+                        const char **name, int *len, int *line);
 
 int synctex_has_target(synctex_t *stx);
 void synctex_set_target(synctex_t *stx, int current_page, const char *path, int line);
