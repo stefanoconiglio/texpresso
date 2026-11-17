@@ -85,9 +85,13 @@ static ssize_t read_(channel_t *t, int fd, void *data, size_t len)
     if (nfds != 1)
       abort();
 
+    // A descriptor still waiting here belongs to a CHLD that will never be
+    // parsed (channel_reset forgets those): drop it rather than abort.
     if (t->passed_fd != -1)
-      abort();
-      //close(t->passed_fd);
+    {
+      fprintf(stderr, "sprotocol:read_: dropping a descriptor no CHLD took\n");
+      close(t->passed_fd);
+    }
     t->passed_fd = fds0[0];
   }
 
@@ -622,6 +626,14 @@ void channel_reset(channel_t *t)
 {
   t->input.pos = t->input.len = 0;
   t->output.pos = 0;
+  // A descriptor read ahead with a CHLD dropped here goes with it: the CHLD
+  // is never parsed, and kept, the descriptor made the next CHLD abort the
+  // driver in read_ (a rollback just as a TeX process forked).
+  if (t->passed_fd != -1)
+  {
+    close(t->passed_fd);
+    t->passed_fd = -1;
+  }
 }
 
 void *channel_get_buffer(channel_t *t, size_t n)
